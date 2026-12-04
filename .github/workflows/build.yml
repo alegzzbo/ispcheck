@@ -112,13 +112,28 @@ jobs:
       - name: Build and package .dmg
         run: |
           VERSION="$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          cargo build --profile "$PROFILE" --target aarch64-apple-darwin
-          cargo build --profile "$PROFILE" --target x86_64-apple-darwin
+          cargo build --profile "$PROFILE" --bin ispcheck --target aarch64-apple-darwin
+          cargo build --profile "$PROFILE" --bin ispcheck --target x86_64-apple-darwin
           lipo -create -output ispcheck-universal \
             "target/aarch64-apple-darwin/$PROFILE/ispcheck" "target/x86_64-apple-darwin/$PROFILE/ispcheck"
           mkdir -p out
           bash packaging/macos/package.sh ispcheck-universal "$VERSION" out
           (cd out && shasum -a 256 ispcheck-macos-universal.dmg > ispcheck-macos-universal.dmg.sha256)
+
+      - name: Launch the packaged app through Launch Services
+        run: |
+          open -n "out/ISP Check.app"
+          for attempt in {1..20}; do
+            if pid="$(pgrep -x ispcheck)"; then
+              sleep 2
+              kill -0 "$pid"
+              kill "$pid"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "ISP Check did not start" >&2
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:

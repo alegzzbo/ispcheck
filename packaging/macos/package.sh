@@ -4,15 +4,30 @@
 # Запускать из корня репозитория (берёт favicon.ico для иконки, если он есть).
 set -euo pipefail
 
-BIN="$1"; VERSION="$2"; OUT="$3"
+if [ "$#" -ne 3 ]; then
+  echo "Usage: bash packaging/macos/package.sh <universal-binary> <version> <output-dir>" >&2
+  exit 2
+fi
+
+BIN="$1"
+VERSION="$2"
+OUT="$3"
+# Reject source files, scripts and single-architecture binaries before touching the output.
+if ! lipo "$BIN" -verify_arch arm64 x86_64; then
+  echo "Expected a universal Mach-O executable (arm64 and x86_64): $BIN" >&2
+  exit 1
+fi
 
 APP_NAME="ISP Check"             # имя приложения (в Finder и Launchpad)
 BUNDLE_ID="com.example.ispcheck" # замените на свой идентификатор (обратная запись домена)
 EXE="ispcheck"
 DMG="$OUT/ispcheck-macos-universal.dmg"
 
-APP="$OUT/$APP_NAME.app"
-rm -rf "$APP"
+mkdir -p "$OUT"
+WORK="$(mktemp -d "$OUT/.ispcheck.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+STAGE="$WORK/dmg"
+APP="$STAGE/$APP_NAME.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$EXE"
 chmod 755 "$APP/Contents/MacOS/$EXE"
@@ -20,7 +35,7 @@ chmod 755 "$APP/Contents/MacOS/$EXE"
 # Иконка: favicon.ico -> AppIcon.icns (если файла нет, будет стандартная)
 ICON_XML=""
 if [ -f favicon.ico ]; then
-  T="$(mktemp -d)"
+  T="$WORK"
   sips -s format png favicon.ico --out "$T/base.png" >/dev/null
   mkdir "$T/AppIcon.iconset"
   for s in 16 32 128 256 512; do
@@ -52,13 +67,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # Подпись «ad hoc» (без Apple Developer ID): нужна, чтобы бинарь arm64 вообще запускался.
-# Gatekeeper всё равно спросит подтверждение при первом запуске (см. README).
+# Gatekeeper может потребовать отдельного подтверждения (см. README).
 codesign --force --deep --sign - "$APP"
+plutil -lint "$APP/Contents/Info.plist"
+test -x "$APP/Contents/MacOS/$EXE"
+codesign --verify --deep --strict "$APP"
 
 # DMG: приложение + ярлык на /Applications для перетаскивания
-STAGE="$(mktemp -d)"
-cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -format UDZO "$WORK/ispcheck.dmg" >/dev/null
+hdiutil verify "$WORK/ispcheck.dmg" >/dev/null
+# Replace the previous bundle only after verifying the new image.
+rm -rf "$OUT/$APP_NAME.app"
+mv "$APP" "$OUT/$APP_NAME.app"
+mv -f "$WORK/ispcheck.dmg" "$DMG"
 echo "$DMG"

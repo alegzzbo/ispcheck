@@ -25,14 +25,21 @@
 ## macOS
 1. `xcode-select --install`
 2. rustup, как для Linux.
-3. `cargo build --release` → `target/release/ispcheck`
-4. Универсальный бинарь:
-   `rustup target add aarch64-apple-darwin x86_64-apple-darwin`
-   `cargo build --release --target aarch64-apple-darwin`
-   `cargo build --release --target x86_64-apple-darwin`
-   `lipo -create -output ispcheck target/aarch64-apple-darwin/release/ispcheck target/x86_64-apple-darwin/release/ispcheck`
-5. Неподписанное приложение блокирует Gatekeeper: ПКМ → «Открыть» или
-   `xattr -dr com.apple.quarantine ispcheck`.
+3. Из корня проекта в Терминале выполните `cargo run --release`, чтобы открыть окно.
+4. Для запуска через Finder соберите универсальный DMG на macOS:
+
+   ```bash
+   rustup target add aarch64-apple-darwin x86_64-apple-darwin
+   cargo build --release --bin ispcheck --target aarch64-apple-darwin
+   cargo build --release --bin ispcheck --target x86_64-apple-darwin
+   lipo -create -output target/ispcheck-universal \
+     target/aarch64-apple-darwin/release/ispcheck target/x86_64-apple-darwin/release/ispcheck
+   VERSION="$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)"
+   bash packaging/macos/package.sh target/ispcheck-universal "$VERSION" target/macos
+   open "target/macos/ISP Check.app"
+   ```
+
+   Готовый образ для установки — `target/macos/ispcheck-macos-universal.dmg`.
 
 ## Кросс-сборка Windows из Linux (проверено)
 ```
@@ -43,6 +50,8 @@ cargo build --release --target x86_64-pc-windows-gnu
 Результат: `target/x86_64-pc-windows-gnu/release/ispcheck.exe`.
 
 ## Автообновление
+Установленный на macOS пакет `ISP Check.app` обновляется целиком из нового DMG.
+
 Формат `latest.json` и ключ ed25519 те же, что у Go-версии. Ключи платформ: `windows-amd64`,
 `linux-amd64`, `darwin-arm64` и т. д. Подписывается sha256 бинарника (сам digest, не hex).
 
@@ -57,9 +66,6 @@ sudo apt install musl-tools
 cargo build --release --no-default-features --features cli --target x86_64-unknown-linux-musl
 ```
 Параметры: `ispcheck --help`.
-
-## macOS: приложение и dmg
-Скрипт `packaging/macos/package.sh <бинарь> <версия> <папка>` (только на macOS) собирает `ISP Check.app` и `ispcheck-macos-universal.dmg`. Перед использованием замените `BUNDLE_ID` в начале скрипта. Иконка берётся из `favicon.ico` (желательно квадратный, 512 px и больше). В CI это делает задание `macos-universal`.
 
 ## Android
 Нужны: JDK 17, Android SDK + NDK (`ANDROID_NDK_HOME`), Gradle 8.9+, `cargo install cargo-ndk`,

@@ -9,6 +9,15 @@ use std::time::Duration;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(target_os = "macos")]
+pub fn inside_app_bundle() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return true;
+    };
+    let Some(dir) = exe.parent() else { return false };
+    dir.ends_with("Contents/MacOS") && dir.with_file_name("Info.plist").is_file()
+}
+
 #[derive(Deserialize, Clone)]
 pub struct UpdFile {
     pub url: String,

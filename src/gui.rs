@@ -274,6 +274,11 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         #[cfg(not(target_os = "android"))]
         std::thread::spawn(move || {
+            // A signed app bundle must be updated as a whole.
+            #[cfg(target_os = "macos")]
+            if update::inside_app_bundle() {
+                return;
+            }
             update::cleanup();
             std::thread::sleep(std::time::Duration::from_secs(2));
             if let Ok((info, f)) = update::fetch() {
